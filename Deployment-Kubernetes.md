@@ -6,32 +6,34 @@ CN-Asset-Manager provides a Helm chart for Kubernetes deployment, published as a
 
 The chart deploys a **single-pod** architecture with all application containers as sidecars:
 
-```
-┌─ Pod ──────────────────────────────────────────────┐
-│                                                     │
-│  Init Container: migrate                            │
-│    └─ python manage.py migrate --noinput            │
-│                                                     │
-│  ┌─────────────┐  ┌─────────────┐                  │
-│  │   frontend   │  │   backend   │                  │
-│  │ Nginx :80    │  │ Gunicorn    │                  │
-│  │              │──│ :8000       │                  │
-│  │ Proxies /api │  │ (3 workers) │                  │
-│  │ to 127.0.0.1 │  │             │                  │
-│  └─────────────┘  └─────────────┘                  │
-│                                                     │
-│  ┌─────────────┐  ┌─────────────┐                  │
-│  │   celery     │  │ celery-beat │                  │
-│  │   worker     │  │  scheduler  │                  │
-│  └─────────────┘  └─────────────┘                  │
-│                                                     │
-└─────────────────────────────────────────────────────┘
-          │                    │
-          ▼                    ▼
-  ┌──────────────┐    ┌──────────────┐
-  │  PostgreSQL  │    │    Redis     │
-  │  (subchart)  │    │  (subchart)  │
-  └──────────────┘    └──────────────┘
+```mermaid
+graph TD
+      subgraph Pod["☸ Kubernetes Pod"]
+          direction TB
+          Init["⚙️ Init Container: migrate\npython manage.py migrate --noinput"]
+
+          Init --> Frontend & Backend & Celery & Beat
+
+          subgraph AppContainers[" "]
+              direction LR
+              Frontend["frontend\nNginx :80\nProxies /api\nto 127.0.0.1"]
+              Backend["backend\nGunicorn :8000\n(3 workers)"]
+          end
+
+          subgraph WorkerContainers[" "]
+              direction LR
+              Celery["celery\nworker"]
+              Beat["celery-beat\nscheduler"]
+          end
+
+          Frontend -- "/api → 127.0.0.1:8000" --> Backend
+      end
+
+      PostgreSQL[("PostgreSQL\n(Bitnami subchart)")]
+      Redis[("Redis\n(Bitnami subchart)")]
+
+      Pod --> PostgreSQL
+      Pod --> Redis
 ```
 
 - The **init container** runs migrations before any application container starts
