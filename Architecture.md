@@ -18,46 +18,60 @@
 
 ## System Diagram
 
-```mermaid
-graph TD
-      Browser["🌐 Browser"]
-
-      subgraph Nginx["Nginx (port 80)"]
-          direction LR
-          Static["Static Files\nReact SPA\ntry_files → index.html"]
-          Proxy["Reverse Proxy\n/api/ → backend:8000\n/admin/ → backend:8000\n/oidc/ → backend:8000\n/assets/export/ → :8000"]
-      end
-
-      subgraph Gunicorn["Gunicorn (port 8000)"]
-          direction TB
-          subgraph Apps1[" "]
-              Auth["Auth\napp"]
-              Accounts["Accounts\napp"]
-              Assets["Assets\napp"]
-          end
-          subgraph Apps2[" "]
-              Discovery["Discovery\napp"]
-              Exports["Exports\napp"]
-              Dashboard["Dashboard\napp"]
-          end
-      end
-
-      PostgreSQL[("PostgreSQL\n(port 5432)")]
-      Redis[("Redis\n(port 6379)")]
-
-      subgraph CeleryGroup["Celery"]
-          Worker["Celery Worker\n- run_discovery_task\n- refresh_costs_task"]
-          Beat["Celery Beat\n- check_scheduled_discovery\n(hourly)"]
-      end
-
-      AWS["☁️ AWS APIs\nEC2, EKS, RDS, S3, ...\nCost Explorer\nSTS (cross-account)"]
-
-      Browser --> Nginx
-      Nginx --> Gunicorn
-      Gunicorn --> PostgreSQL
-      Gunicorn --> Redis
-      Redis --> CeleryGroup
-      CeleryGroup --> AWS
+```
+┌─────────────────────────────────────────────────────┐
+│                      Browser                         │
+└──────────────────────┬──────────────────────────────┘
+                       │
+                       ▼
+┌─────────────────────────────────────────────────────┐
+│                  Nginx (port 80)                     │
+│  ┌───────────────┐    ┌───────────────────────────┐ │
+│  │ Static files   │    │ Reverse proxy             │ │
+│  │ React SPA      │    │ /api/  → backend:8000     │ │
+│  │ try_files →    │    │ /admin/ → backend:8000    │ │
+│  │   index.html   │    │ /oidc/  → backend:8000    │ │
+│  └───────────────┘    │ /assets/export/ → :8000   │ │
+│                        └───────────────────────────┘ │
+└──────────────────────┬──────────────────────────────┘
+                       │
+                       ▼
+┌─────────────────────────────────────────────────────┐
+│           Gunicorn (port 8000, 3 workers)            │
+│                  Django Application                   │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐            │
+│  │  Auth     │ │ Accounts │ │  Assets  │            │
+│  │  app      │ │ app      │ │  app     │            │
+│  ├──────────┤ ├──────────┤ ├──────────┤            │
+│  │ Discovery │ │ Exports  │ │Dashboard │            │
+│  │ app       │ │ app      │ │ app      │            │
+│  └──────────┘ └──────────┘ └──────────┘            │
+└───────┬─────────────────────────┬───────────────────┘
+        │                         │
+        ▼                         ▼
+┌──────────────┐          ┌──────────────┐
+│  PostgreSQL  │          │    Redis     │
+│  (port 5432) │          │  (port 6379) │
+└──────────────┘          └──────┬───────┘
+                                 │
+                                 ▼
+                  ┌──────────────────────────┐
+                  │   Celery Worker           │
+                  │   - run_discovery_task    │
+                  │   - refresh_costs_task    │
+                  ├──────────────────────────┤
+                  │   Celery Beat             │
+                  │   - check_scheduled_      │
+                  │     discovery (hourly)    │
+                  └──────────────────────────┘
+                                 │
+                                 ▼
+                  ┌──────────────────────────┐
+                  │        AWS APIs           │
+                  │  EC2, EKS, RDS, S3, ...  │
+                  │  Cost Explorer            │
+                  │  STS (cross-account)      │
+                  └──────────────────────────┘
 ```
 
 ## Django Apps
@@ -123,9 +137,12 @@ Login request (username + password)
   → React stores user in AuthContext
   → All API calls include session cookie + X-CSRFToken header
 
-OIDC flow (if enabled):
-  → Redirect to OIDC provider
-  → Callback creates/updates user with role from JWT claims
+OIDC flow (if enabled via admin UI):
+  → Redirect to OIDC provider (authorization endpoint)
+  → User authenticates with provider
+  → Callback exchanges code for tokens
+  → User created/updated from claims (email, name, preferred_username)
+  → Manually assigned roles are preserved across logins
   → Session created
 ```
 
