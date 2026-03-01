@@ -69,15 +69,19 @@ The PostgreSQL service uses these defaults (override via `.env`):
 
 Docker Compose manages service dependencies:
 
-```
-postgres (healthcheck: pg_isready) ─┐
-redis (service_started) ────────────┤
-                                    ▼
-                                 backend (runs migrations on start)
-                                    │
-                          ┌─────────┼─────────┐
-                          ▼         ▼         ▼
-                       celery  celery-beat  frontend
+```mermaid
+graph TD
+      Postgres[("PostgreSQL\n(healthcheck: pg_isready)")]
+      Redis[("Redis\n(service_started)")]
+
+      Postgres --> Backend
+      Redis --> Backend
+
+      Backend["backend\n(runs migrations on start)"]
+
+      Backend --> Celery["celery"]
+      Backend --> Beat["celery-beat"]
+      Backend --> Frontend["frontend"]
 ```
 
 The backend's `entrypoint.sh` automatically runs Django migrations before starting Gunicorn. The Celery worker and beat scheduler start after the backend is up.
